@@ -26,7 +26,6 @@
     activateMovedTab: true,
     focusTargetWindow: true,
     routePrivateTabs: true,
-    neverRouteReloadedTabs: true,
     targetTabPosition: TARGET_TAB_POSITIONS.AFTER_MATCH,
     ignoredDomains: [],
     routingRules: []
@@ -41,7 +40,6 @@
       activateMovedTab: source.activateMovedTab !== false,
       focusTargetWindow: source.focusTargetWindow !== false,
       routePrivateTabs: source.routePrivateTabs !== false,
-      neverRouteReloadedTabs: source.neverRouteReloadedTabs !== false,
       targetTabPosition: normalizeTargetTabPosition(source.targetTabPosition),
       ignoredDomains: normalizeIgnoredDomains(source.ignoredDomains),
       routingRules: normalizeRoutingRules(source.routingRules)
@@ -177,13 +175,13 @@
   }
 
   function matchRoutingRule(parsedUrl, compiled) {
-    const actualHost = normalizeHostname(parsedUrl.hostname);
-    if (actualHost !== compiled.host) {
+    const matchedHost = getMatchingHost(parsedUrl.hostname, compiled);
+    if (!matchedHost) {
       return null;
     }
 
     const pathSegments = splitPathSegments(parsedUrl.pathname);
-    const routeParts = [compiled.host];
+    const routeParts = [matchedHost];
     let pathIndex = 0;
 
     for (const token of compiled.tokens) {
@@ -253,12 +251,9 @@
       return parsed;
     }
 
-    const host = normalizeHostname(parsed.url.hostname);
-    if (!host) {
-      return {
-        ok: false,
-        error: "Pattern needs a host."
-      };
+    const hostPattern = compileHostPattern(parsed.url.hostname);
+    if (!hostPattern.ok) {
+      return hostPattern;
     }
 
     const pathTokens = tokenizePatternPath(
@@ -281,10 +276,70 @@
 
     return {
       ok: true,
-      host,
+      host: hostPattern.host,
+      hostTokens: hostPattern.tokens,
       tokens,
       caseSensitivePath: caseSensitivePath === true
     };
+  }
+
+  function compileHostPattern(hostname) {
+    const host = hostname.toLowerCase().replace(/\.$/, "");
+    if (!host) {
+      return { ok: false, error: "Pattern needs a host." };
+    }
+
+    if (!/[!*]/.test(host)) {
+      // Preserve the existing www/bare-domain equivalence for literal rules.
+      return { ok: true, host: normalizeHostname(host), tokens: null };
+    }
+
+    const tokens = host.split(".");
+    if (host.length > SETTINGS_LIMITS.maxIgnoredDomainLength ||
+        tokens.some((token) => !token || token.length > 63)) {
+      return { ok: false, error: "Host pattern contains an empty or oversized DNS label." };
+    }
+
+    for (const [index, token] of tokens.entries()) {
+      if (token === "*") {
+        if (index !== tokens.length - 1) {
+          return { ok: false, error: "A host * wildcard must be the final DNS label (for example, !.*)." };
+        }
+      } else if (token !== "!" && /[!*]/.test(token)) {
+        return { ok: false, error: "In a host, ! and * must each occupy a whole DNS label." };
+      }
+    }
+
+    return { ok: true, host, tokens };
+  }
+
+  function getMatchingHost(hostname, compiled) {
+    if (!compiled.hostTokens) {
+      return normalizeHostname(hostname) === compiled.host ? compiled.host : null;
+    }
+
+    // Host patterns use the full actual hostname as their group key. Thus
+    // dev.a.de, test.a.de and dev.b.de remain separate, including www hosts.
+    const host = hostname.toLowerCase().replace(/\.$/, "");
+    if (isIpAddressLike(host) || host.length > SETTINGS_LIMITS.maxIgnoredDomainLength) {
+      return null;
+    }
+
+    const labels = host.split(".");
+    if (labels.some((label) => !label || label.length > 63)) {
+      return null;
+    }
+
+    for (const [index, token] of compiled.hostTokens.entries()) {
+      if (token === "*") {
+        return index < labels.length ? host : null;
+      }
+      if (!labels[index] || (token !== "!" && token !== labels[index])) {
+        return null;
+      }
+    }
+
+    return labels.length === compiled.hostTokens.length ? host : null;
   }
 
   function parsePatternUrl(pattern) {

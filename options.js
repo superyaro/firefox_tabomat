@@ -13,7 +13,6 @@ const domainRoutingEnabledInput = document.getElementById("domain-routing-enable
 const activateMovedTabInput = document.getElementById("activate-moved-tab");
 const focusTargetWindowInput = document.getElementById("focus-target-window");
 const routePrivateTabsInput = document.getElementById("route-private-tabs");
-const neverRouteReloadedTabsInput = document.getElementById("never-route-reloaded-tabs");
 const targetTabPositionInput = document.getElementById("target-tab-position");
 const ignoredDomainsInput = document.getElementById("ignored-domains");
 const addRuleButton = document.getElementById("add-rule");
@@ -67,7 +66,6 @@ function populateForm(settings) {
   activateMovedTabInput.checked = settings.activateMovedTab;
   focusTargetWindowInput.checked = settings.focusTargetWindow;
   routePrivateTabsInput.checked = settings.routePrivateTabs;
-  neverRouteReloadedTabsInput.checked = settings.neverRouteReloadedTabs;
   targetTabPositionInput.value = settings.targetTabPosition;
   ignoredDomainsInput.value = settings.ignoredDomains.join("\n");
   renderRules(settings.routingRules);
@@ -166,7 +164,6 @@ async function saveSettings(event) {
     activateMovedTab: activateMovedTabInput.checked,
     focusTargetWindow: focusTargetWindowInput.checked,
     routePrivateTabs: routePrivateTabsInput.checked,
-    neverRouteReloadedTabs: neverRouteReloadedTabsInput.checked,
     targetTabPosition: targetTabPositionInput.value,
     ignoredDomains: ignoredDomainsInput.value,
     routingRules: collectRules()

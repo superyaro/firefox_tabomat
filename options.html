@@ -40,11 +40,8 @@
             <input id="route-private-tabs" type="checkbox">
             <span>Route private tabs within private windows</span>
           </label>
-          <label class="toggle-row">
-            <input id="never-route-reloaded-tabs" type="checkbox">
-            <span>Never route reloaded tabs</span>
-          </label>
         </div>
+        <p class="section-note">Only newly opened tabs are routed. Reloads and later navigation in existing tabs never change their window or position.</p>
         <label class="field-label setting-field" for="target-tab-position">
           <span>Moved tab position</span>
           <select id="target-tab-position"></select>
@@ -68,6 +65,9 @@
           </p>
           <p>
             <code>https://github.com/gorhill/!/*</code> captures repository names such as <code>uBlock</code>.
+          </p>
+          <p>
+            In hostnames, <code>!</code> matches one label and a final <code>*</code> matches the remaining labels. Use <code>https://!.staatsballett-berlin.de/*</code> for one domain or <code>https://!.*/*</code> for all domains. Each full hostname, such as <code>dev.example.de</code> or <code>test.example.de</code>, forms a separate group.
           </p>
           <p>
             Inside one segment, <code>!-*</code> captures the part before the dash, so <code>https://youtrack.jetbrains.com/issue/!-*</code> captures <code>IDEA</code> from <code>IDEA-380201</code>.

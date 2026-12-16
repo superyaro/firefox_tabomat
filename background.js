@@ -35,6 +35,9 @@ browser.action.onClicked.addListener(() => {
 });
 
 browser.tabs.onCreated.addListener((tab) => {
+  if (!routingSettings.enabled) {
+    return;
+  }
   tabsEligibleForUpdateRouting.add(tab.id);
   scheduleRoute(tab.id, "created", 0, ROUTING_TIMING.debounceMs);
 });
@@ -42,7 +45,7 @@ browser.tabs.onCreated.addListener((tab) => {
 browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (
     (changeInfo.url || changeInfo.status === "complete") &&
-    shouldRouteUpdatedTab(tabId)
+    tabsEligibleForUpdateRouting.has(tabId)
   ) {
     scheduleRoute(tabId, "updated", 0, ROUTING_TIMING.debounceMs);
   }
@@ -62,13 +65,6 @@ browser.storage.onChanged.addListener((changes, areaName) => {
 
   setRoutingSettings(changes[STORAGE_KEY].newValue);
 });
-
-function shouldRouteUpdatedTab(tabId) {
-  return (
-    !routingSettings.neverRouteReloadedTabs ||
-    tabsEligibleForUpdateRouting.has(tabId)
-  );
-}
 
 function scheduleRoute(tabId, reason, attempt, delayMs) {
   if (!isUsableTabId(tabId) || !routingSettings.enabled) {
@@ -96,6 +92,7 @@ async function maybeRouteTab(tabId, reason, attempt) {
 
   const settings = routingSettings;
   if (
+    !tabsEligibleForUpdateRouting.has(tabId) ||
     movedRecently.has(tabId) ||
     routingInProgress.has(tabId) ||
     !settings.enabled
@@ -127,6 +124,8 @@ async function maybeRouteTab(tabId, reason, attempt) {
       return;
     }
 
+    // Consume eligibility permanently on the first usable URL, even if no
+    // match exists. Reloads and later navigations must never route this tab.
     tabsEligibleForUpdateRouting.delete(tabId);
 
     const currentRoute = getRouteForUrl(url, settings);
@@ -164,21 +163,22 @@ async function maybeRouteTab(tabId, reason, attempt) {
 async function createRoutePlanForTab({ currentTab, currentRoute, settings }) {
   const allTabs = await browser.tabs.query({});
 
-  if (hasMatchingTabInCurrentWindow({
-    allTabs,
-    currentTab,
-    currentRoute,
-    settings
-  })) {
-    return null;
-  }
-
   const targetPlacement = findTargetPlacement({
     allTabs,
     currentTab,
     currentRoute,
     settings
   });
+
+  // External links can already open in the matching window. Still apply the
+  // position preference, but avoid moving/focusing an already correctly placed tab.
+  if (targetPlacement && targetPlacement.windowId === currentTab.windowId) {
+    const lastIndex = allTabs.filter((tab) => tab.windowId === currentTab.windowId).length - 1;
+    const targetIndex = targetPlacement.index === -1 ? lastIndex : targetPlacement.index;
+    if (targetIndex === currentTab.index) {
+      return null;
+    }
+  }
 
   return targetPlacement
     ? { currentTab, currentRoute, targetPlacement }
@@ -273,6 +273,12 @@ async function loadRoutingSettings() {
 function setRoutingSettings(rawSettings) {
   const runtimeSettings = createRuntimeSettings(rawSettings);
   routingSettings = runtimeSettings.settings;
+  if (!routingSettings.enabled) {
+    for (const tabId of pendingRoutes.keys()) {
+      clearPendingRoute(tabId);
+    }
+    tabsEligibleForUpdateRouting.clear();
+  }
   ignoredDomains = new Set(routingSettings.ignoredDomains);
   reportInvalidRoutingRules(runtimeSettings.invalidRules);
   updateActionState(routingSettings).catch((error) => {
@@ -381,24 +387,6 @@ function scheduleRetryIfUseful(tabId, url, reason, attempt) {
   );
 }
 
-function hasMatchingTabInCurrentWindow({ allTabs, currentTab, currentRoute, settings }) {
-  const currentIncognito = Boolean(currentTab.incognito);
-
-  return allTabs.some((candidate) => {
-    if (
-      !candidate ||
-      candidate.id === currentTab.id ||
-      candidate.windowId !== currentTab.windowId ||
-      Boolean(candidate.incognito) !== currentIncognito
-    ) {
-      return false;
-    }
-
-    const candidateRoute = getRouteForUrl(getTabUrl(candidate), settings);
-    return Boolean(candidateRoute && candidateRoute.key === currentRoute.key);
-  });
-}
-
 function findTargetPlacement({ allTabs, currentTab, currentRoute, settings }) {
   const currentIncognito = Boolean(currentTab.incognito);
   const matchesByWindow = new Map();
@@ -408,7 +396,6 @@ function findTargetPlacement({ allTabs, currentTab, currentRoute, settings }) {
     if (
       !candidate ||
       candidate.id === currentTab.id ||
-      candidate.windowId === currentTab.windowId ||
       Boolean(candidate.incognito) !== currentIncognito
     ) {
       continue;
@@ -429,13 +416,16 @@ function findTargetPlacement({ allTabs, currentTab, currentRoute, settings }) {
         currentTab,
         tabsByWindow.get(candidate.windowId) || []
       ),
-      insertionTabScore: -1
+      insertionTabScore: -Infinity
     };
 
-    const tabScore =
-      (candidate.active ? 100 : 0) +
-      (candidate.pinned ? 10 : 0) +
-      candidate.index;
+    // "Before" always prepends to the leftmost matching tab, independent of
+    // which match is active or the order returned by tabs.query.
+    const tabScore = settings.targetTabPosition === TARGET_TAB_POSITIONS.BEFORE_MATCH
+      ? -candidate.index
+      : (candidate.active ? 100 : 0) +
+        (candidate.pinned ? 10 : 0) +
+        candidate.index;
 
     existing.count += 1;
     existing.hasActiveTab ||= Boolean(candidate.active);
@@ -458,6 +448,11 @@ function findTargetPlacement({ allTabs, currentTab, currentRoute, settings }) {
   let bestScore = -1;
 
   for (const [windowId, match] of matchesByWindow) {
+    // Keep an existing match in the current window preferred over other windows.
+    if (matchesByWindow.has(currentTab.windowId) && windowId !== currentTab.windowId) {
+      continue;
+    }
+
     const score =
       match.count * 10 +
       (match.hasActiveTab ? 2 : 0) +
@@ -506,12 +501,20 @@ function getInsertionIndex(candidate, targetTabPosition, currentTab, targetWindo
 }
 
 function getSafeInsertionIndex(index, currentTab, targetWindowTabs) {
+  const isSameWindow = targetWindowTabs.some((tab) => tab.id === currentTab.id);
+  // tabs.move uses the final index, after removing the moving tab from its old
+  // position. Match indices from tabs.query still include that tab.
+  if (isSameWindow && currentTab.index < index) {
+    index -= 1;
+  }
+
   if (currentTab.pinned) {
     return index;
   }
 
   const safeIndex = Math.max(index, getFirstUnpinnedIndex(targetWindowTabs));
-  return safeIndex >= targetWindowTabs.length ? -1 : safeIndex;
+  const remainingTabCount = targetWindowTabs.length - (isSameWindow ? 1 : 0);
+  return safeIndex >= remainingTabCount ? -1 : safeIndex;
 }
 
 function getFirstUnpinnedIndex(tabs) {

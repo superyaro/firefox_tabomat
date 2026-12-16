@@ -105,9 +105,9 @@ assert.equal(
 assert.equal(getRegistrableDomain("www.heise.de"), "heise.de");
 
 assert.equal(normalizeSettings({}).targetTabPosition, TARGET_TAB_POSITIONS.AFTER_MATCH);
-assert.equal(normalizeSettings({}).neverRouteReloadedTabs, true);
+// The old opt-out must no longer survive normalization.
 assert.equal(
-  normalizeSettings({ neverRouteReloadedTabs: false }).neverRouteReloadedTabs,
+  Object.hasOwn(normalizeSettings({ neverRouteReloadedTabs: false }), "neverRouteReloadedTabs"),
   false
 );
 assert.equal(

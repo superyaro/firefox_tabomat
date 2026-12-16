@@ -20,7 +20,9 @@ jobs:
           node --check options.js
 
       - name: Run tests
-        run: node test-settings.js
+        run: |
+          node test-settings.js
+          node --test test-background.js test-host-patterns.js
 
       - name: Validate manifest
         run: python3 -m json.tool manifest.json >/dev/null

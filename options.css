@@ -9,6 +9,7 @@
   --line-strong: #b8c2bc;
   --accent: #2f7d57;
   --accent-strong: #256445;
+  --on-accent: #ffffff;
   --danger: #b3261e;
   --danger-bg: #fff4f2;
   --danger-line: #dc9b94;
@@ -27,6 +28,7 @@
     --line-strong: #56615b;
     --accent: #7ac99d;
     --accent-strong: #98dcb5;
+    --on-accent: #1f2421;
     --danger: #ffb4aa;
     --danger-bg: #3b1f1c;
     --danger-line: #76524d;
@@ -150,6 +152,10 @@ code {
   color: var(--muted);
 }
 
+.toggle-grid + .section-note {
+  margin-top: 12px;
+}
+
 .rule-help {
   display: grid;
   gap: 8px;
@@ -262,7 +268,7 @@ code {
 
 .primary-button {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   padding: 0 16px;
 }
 
