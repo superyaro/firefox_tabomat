@@ -141,7 +141,8 @@ extension preferences.
 ## Build and sign locally
 
 For everyday use, install Tabomat from Mozilla Add-ons using the link above.
-Older GitHub releases contain unsigned packages for development only.
+If you download an XPI from GitHub, check the release notes to confirm that
+Mozilla signed it. Older unsigned packages are for development only.
 
 Follow these steps if you want to build and sign your own copy.
 Firefox release and beta builds require Mozilla-signed extensions.
